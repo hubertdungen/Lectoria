@@ -363,7 +363,7 @@ async function synthesizeChunk(text,voice,rate,key,signal) {
       const response=await fetch(VOICE+'/api/voice',{method:'POST',headers:{'Content-Type':'application/json','X-Voice-Bridge':key},body:JSON.stringify({text,voice,rate}),signal:signal?AbortSignal.any([signal,AbortSignal.timeout(900000)]):AbortSignal.timeout(900000)}); // throttled passages can take minutes
       if(response.status===429) { await sleep(3000); continue; }
       if(!response.ok) throw new Error('synthesis-failed');
-      const wav=await boundedResponse(response,20_000_000); writeCache(voiceKey(text,voice,rate),wav); return pcm(wav);
+      const wav=await boundedResponse(response,20_000_000); if(!response.headers.get('x-voice-fallback'))writeCache(voiceKey(text,voice,rate),wav); return pcm(wav);
     } catch(e) { if(signal?.aborted||attempt>=3) throw e; await sleep(5000); }
   }
 }
@@ -591,9 +591,9 @@ async function handle(req,res) {
         if(running.inflight) running.inflight.abort(); // the reader does not wait for a background passage to finish
         res.on('close',()=> { if(!res.writableEnded)controller.abort(); });
         const key=(await fsp.readFile(KEY,'utf8')).trim();
-        let response;for(let i=0;;i++){response=await fetch(VOICE+'/api/voice',{method:'POST',headers:{'Content-Type':'application/json','X-Voice-Bridge':key},body:JSON.stringify({text:payload.text,voice:payload.voice,rate:payload.rate}),signal:AbortSignal.any([controller.signal,AbortSignal.timeout(120000)])});if(response.status!==429||i>=10)break;await sleep(300);} // the interrupted job releases the engine within moments
+        let response;for(let i=0;;i++){response=await fetch(VOICE+'/api/voice',{method:'POST',headers:{'Content-Type':'application/json','X-Voice-Bridge':key},body:JSON.stringify({text:payload.text,voice:payload.voice,rate:payload.rate}),signal:AbortSignal.any([controller.signal,AbortSignal.timeout(300000)])});if(response.status!==429||i>=10)break;await sleep(300);} // the interrupted job releases the engine within moments
         if(!response.ok)return send(res,response.status,{error:response.status===429?'O motor de voz está ocupado. Tenta novamente dentro de instantes.':'Não foi possível gerar o áudio.'},{...(response.status===429?{'Retry-After':'2'}:{})});
-        const wav=await boundedResponse(response,20_000_000); if(cacheId)await writeCache(cacheId,wav); if(cacheId&&/^[a-f0-9]{32}$/.test(String(payload.doc||'')))autoCompile(session,payload.doc,payload.voice,Number(payload.rate)); return send(res,200,wav,{'Content-Type':'audio/wav'});
+        const wav=await boundedResponse(response,20_000_000); if(cacheId&&!response.headers.get('x-voice-fallback'))await writeCache(cacheId,wav); if(cacheId&&!response.headers.get('x-voice-fallback')&&/^[a-f0-9]{32}$/.test(String(payload.doc||'')))autoCompile(session,payload.doc,payload.voice,Number(payload.rate)); return send(res,200,wav,{'Content-Type':'audio/wav'});
       }
       if(route==='/api/cover' && req.method==='GET') {
         // Kavita serves cover thumbnails only against the account's apiKey (returned at login), never the bearer token.
