@@ -15,8 +15,8 @@ BAD = re.compile('[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]')
 def esc(t):
     return BAD.sub('', str(t)).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;')
 
-def run(text, shade=None, style=None):
-    props = (f'<w:rStyle w:val="{style}"/>' if style else '') + (f'<w:shd w:val="clear" w:color="auto" w:fill="{shade}"/>' if shade else '')
+def run(text, shade=None, style=None, bold=False, italic=False):
+    props = (f'<w:rStyle w:val="{style}"/>' if style else '') + ('<w:b/>' if bold else '') + ('<w:i/>' if italic else '') + (f'<w:shd w:val="clear" w:color="auto" w:fill="{shade}"/>' if shade else '')
     return f'<w:r>{"<w:rPr>" + props + "</w:rPr>" if props else ""}<w:t xml:space="preserve">{esc(text)}</w:t></w:r>'
 
 def para(inner, style=None, page_break=False):
@@ -66,6 +66,7 @@ def build(data):
     for si, section in enumerate(data['sections']):
         text = section['text']
         here = [m for m in marks if m['section'] == si]
+        styles = section.get('styles') or []
         body.append(para(run(section['title'] or f'Capítulo {si + 1}'), 'Heading1', page_break=si > 0 or bool(bookmarks or notes)))
         title = (section['title'] or '').strip()
         for pi, (ps, pe) in enumerate(paragraphs(text)):
@@ -74,6 +75,10 @@ def build(data):
             for m in here:
                 for x in (m['start'], m['end']):
                     if ps < x < pe: cuts.add(x)
+            for sa, sb, _ in styles:
+                if sa < pe and sb > ps:
+                    if ps < sa < pe: cuts.add(sa)
+                    if ps < sb < pe: cuts.add(sb)
             cuts = sorted(cuts)
             out = []
             for a, b in zip(cuts, cuts[1:]):
@@ -83,7 +88,10 @@ def build(data):
                     if m['kind'] == 'note' and m.get('comment') and not m.get('_started') and m['start'] <= a:
                         out.append(f'<w:commentRangeStart w:id="{m["id"]}"/>'); m['_started'] = True
                 active = [m for m in here if m['kind'] == 'note' and m['start'] <= a and b <= m['end']]
-                out.append(run(text[a:b], shade=tint(active[-1]['color']) if active else None))
+                mask = 0
+                for sa, sb, sm in styles:
+                    if sa <= a and b <= sb: mask |= sm
+                out.append(run(text[a:b], shade=tint(active[-1]['color']) if active else None, bold=bool(mask & 1), italic=bool(mask & 2)))
                 for m in here:
                     if m['kind'] == 'note' and m.get('comment') and m.get('_started') and not m.get('_ended') and b >= m['end']:
                         out.append(f'<w:commentRangeEnd w:id="{m["id"]}"/><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="{m["id"]}"/></w:r>'); m['_ended'] = True

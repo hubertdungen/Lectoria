@@ -39,6 +39,28 @@ class Extraction(unittest.TestCase):
    p=pathlib.Path(d)/'sample.docx'
    with zipfile.ZipFile(p,'w')as z:z.writestr('word/document.xml','<w:document xmlns:w="urn:test"><w:p><w:r><w:t>Olá Portugal.</w:t></w:r></w:p></w:document>')
    self.assertEqual(extract(str(p),'sample.docx')['sections'][0]['text'],'Olá Portugal.')
+ def test_html_preserves_bold_and_italic_ranges(self):
+  from extract import html_styled, BOLD, ITALIC
+  text,styles=html_styled('<h2>Secção</h2><p>Em <i>Sexual Market Value</i> e <strong>regra</strong>, <b><i>ambos</i></b> e <span style="font-style: italic; font-weight: 700">estilo</span>.</p><p>Uma palav-</p><p>ra <em>par-</em></p><p><em>tida</em>.</p>')
+  got=[(text[a:b],m) for a,b,m in styles]
+  self.assertEqual(got,[('Secção',BOLD),('Sexual Market Value',ITALIC),('regra',BOLD),('ambos',BOLD|ITALIC),('estilo',BOLD|ITALIC),('partida',ITALIC)])
+ def test_docx_preserves_bold_and_italic(self):
+  from extract import BOLD, ITALIC
+  with tempfile.TemporaryDirectory() as d:
+   p=pathlib.Path(d)/'fmt.docx'
+   with zipfile.ZipFile(p,'w')as z:
+    z.writestr('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Normal </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>forte</w:t></w:r><w:r><w:t> </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>itálico</w:t></w:r><w:r><w:t> </w:t></w:r><w:r><w:rPr><w:b/><w:i/></w:rPr><w:t>ambos</w:t></w:r></w:p></w:body></w:document>')
+   sec=extract(str(p),'fmt.docx')['sections'][0]
+   self.assertEqual(sec['text'],'Normal forte itálico ambos')
+   self.assertEqual([(sec['text'][a:b],m) for a,b,m in sec['styles']],[('forte',BOLD),('itálico',ITALIC),('ambos',BOLD|ITALIC)])
+ def test_markdown_preserves_bold_italic_and_headings(self):
+  from extract import BOLD, ITALIC
+  with tempfile.TemporaryDirectory() as d:
+   p=pathlib.Path(d)/'nota.md'
+   p.write_text('# Título\n\nTexto com **negrito**, *itálico*, ***tudo*** e foo_bar_baz.',encoding='utf-8')
+   sec=extract(str(p),'nota.md')['sections'][0]
+   self.assertEqual(sec['text'],'Título\n\nTexto com negrito, itálico, tudo e foo_bar_baz.')
+   self.assertEqual([(sec['text'][a:b],m) for a,b,m in sec['styles']],[('Título',BOLD),('negrito',BOLD),('itálico',ITALIC),('tudo',BOLD|ITALIC)])
 
 class AnchorsTest(unittest.TestCase):
     def test_xpaths_match_kavita(self):

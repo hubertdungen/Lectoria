@@ -97,12 +97,23 @@ async function capabilities() {
 const BROWSER_VOICES = [{ id: 'pt_PT-tugao', name: 'Tugão · Português de Portugal (no navegador)', lang: 'pt-PT' }, { id: 'af_heart', name: 'Heart · English (browser)', lang: 'en-US' }, { id: 'am_michael', name: 'Michael · English (browser)', lang: 'en-US' }];
 const userDir = s => path.join(DATA, 'users', hash(s.userId));
 async function atomic(file, value) { await fsp.mkdir(path.dirname(file), { recursive: true, mode: 0o700 }); const temp = file + '.' + crypto.randomUUID(); await fsp.writeFile(temp, JSON.stringify(value), { mode: 0o600 }); await fsp.rename(temp, file); }
+function cleanStyles(styles, len) {
+  if (styles == null) return null;
+  if (!Array.isArray(styles) || styles.length > 200_000) throw error(400, 'Formatação inválida.');
+  const out = [];
+  for (const item of styles) {
+    if (!Array.isArray(item) || item.length < 3) continue;
+    const [a, b, m] = item;
+    if (Number.isInteger(a) && Number.isInteger(b) && a >= 0 && a < b && b <= len && (m === 1 || m === 2 || m === 3)) out.push([a, b, m]);
+  }
+  return out.length ? out : null;
+}
 function validateDoc(doc) {
   if (!doc || !Array.isArray(doc.sections) || !doc.sections.length || doc.sections.length > 5000 || doc.sections.some(s => typeof s.text !== 'string' || typeof s.title !== 'string') || doc.sections.reduce((n,s) => n+s.text.length,0) > 2_000_000 || !doc.sections.some(s => s.text.trim())) throw error(400, 'Documento vazio ou demasiado extenso.');
   const cover = doc.cover === 'own' ? 'own' : /^https:\/\/\S{1,500}$/.test(String(doc.cover || '')) ? String(doc.cover) : null;
   const o = doc.origin; const origin = o && o.kind === 'kavita' && /^\d+$/.test(String(o.chapter)) ? { kind: 'kavita', chapter: Number(o.chapter), series: /^\d+$/.test(String(o.series)) ? Number(o.series) : null } : o && o.kind === 'blog' && /^\d{1,30}$/.test(String(o.post)) ? { kind: 'blog', blog: Number(o.blog) || 0, post: String(o.post) } : null;
   const href = h => typeof h === 'string' && /^[^\0\\]{1,300}$/.test(h) && !h.split('/').includes('..') ? { href: h } : {};
-  return { title: String(doc.title || 'Sem título').slice(0,300), sections: doc.sections.map(s => ({ title: s.title.slice(0,200), text: s.text, ...(doc.book ? href(s.href) : {}), ...(Number.isInteger(s.page) && s.page >= 0 ? { page: s.page } : {}) })), ...(doc.book === true ? { book: true } : {}), source: String(doc.source || 'Documento').slice(0,100), ...(cover ? { cover } : {}), ...(origin ? { origin } : {}) };
+  return { title: String(doc.title || 'Sem título').slice(0,300), sections: doc.sections.map(s => { const st = cleanStyles(s.styles, s.text.length); return { title: s.title.slice(0,200), text: s.text, ...(st ? { styles: st } : {}), ...(doc.book ? href(s.href) : {}), ...(Number.isInteger(s.page) && s.page >= 0 ? { page: s.page } : {}) }; }), ...(doc.book === true ? { book: true } : {}), source: String(doc.source || 'Documento').slice(0,100), ...(cover ? { cover } : {}), ...(origin ? { origin } : {}) };
 }
 async function saveDoc(s, doc) {
   const bookDir = doc && typeof doc.bookDir === 'string' && doc.bookDir.startsWith(os.tmpdir()) ? doc.bookDir : null;
@@ -274,7 +285,7 @@ async function exportDocx(session, doc) {
     if (n.kind === 'note' && n.text) { const m = matchSelected(s.text, n.text, Math.max(0, start - 5)); if (m && m.index - start < 300) { start = m.index; end = m.index + m[0].length; } else end = start + n.text.length; }
     const para = paraAt(s.text, start), c = colors[n.color || 0] || colors[0];
     return { kind: n.kind, section: n.section, start, end, comment: n.kind === 'note' ? n.comment || '' : '', color: [c.r, c.g, c.b], label: n.kind === 'bookmark' ? (n.comment || n.text || s.text.slice(para, para + 80)).replace(/\s+/g, ' ').trim().slice(0, 120) : '', author: n.owner || session.username }; }).filter(Boolean);
-  const input = JSON.stringify({ title: doc.title, subtitle: [doc.source, 'Exportado do Lectoria a ' + new Date().toLocaleDateString('pt-PT')].filter(Boolean).join(' · '), author: session.username, sections: doc.sections.map(s => ({ title: s.title, text: s.text })), marks });
+  const input = JSON.stringify({ title: doc.title, subtitle: [doc.source, 'Exportado do Lectoria a ' + new Date().toLocaleDateString('pt-PT')].filter(Boolean).join(' · '), author: session.username, sections: doc.sections.map(s => ({ title: s.title, text: s.text, ...(s.styles?.length ? { styles: s.styles } : {}) })), marks });
   return await new Promise((resolve, reject) => { const child = spawn('python3', [path.join(__dirname, 'export_docx.py')], { stdio: ['pipe', 'pipe', 'ignore'] }); const parts = []; child.stdout.on('data', x => parts.push(x)); child.on('error', () => reject(error(503, 'O exportador para Word não está disponível.'))); child.on('close', code => code ? reject(error(500, 'Não foi possível criar o ficheiro Word.')) : resolve(Buffer.concat(parts))); child.stdin.end(input); });
 }
 const exportName = doc => String(doc.title || 'Documento').replace(/[\\/:*?"<>|\x00-\x1f]+/g, '-').trim().slice(0, 120) + ' (Lectoria).docx';
