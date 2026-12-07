@@ -44,15 +44,20 @@ class Extraction(unittest.TestCase):
   text,styles=html_styled('<h2>Secção</h2><p>Em <i>Sexual Market Value</i> e <strong>regra</strong>, <b><i>ambos</i></b> e <span style="font-style: italic; font-weight: 700">estilo</span>.</p><p>Uma palav-</p><p>ra <em>par-</em></p><p><em>tida</em>.</p>')
   got=[(text[a:b],m) for a,b,m in styles]
   self.assertEqual(got,[('Secção',BOLD),('Sexual Market Value',ITALIC),('regra',BOLD),('ambos',BOLD|ITALIC),('estilo',BOLD|ITALIC),('partida',ITALIC)])
+ def test_html_preserves_superscript_and_subscript_ranges(self):
+  from extract import html_styled, ITALIC, SUP, SUB
+  text,styles=html_styled('<p>Nota masculina.<sup>12</sup> Ref,<sup>8, 9</sup> H<sub>2</sub>O e <span style="vertical-align: super"><i>cit</i></span>.</p>')
+  self.assertEqual(text,'Nota masculina.12 Ref,8, 9 H2O e cit.')
+  self.assertEqual([(text[a:b],m) for a,b,m in styles],[('12',SUP),('8, 9',SUP),('2',SUB),('cit',ITALIC|SUP)])
  def test_docx_preserves_bold_and_italic(self):
-  from extract import BOLD, ITALIC
+  from extract import BOLD, ITALIC, SUP, SUB
   with tempfile.TemporaryDirectory() as d:
    p=pathlib.Path(d)/'fmt.docx'
    with zipfile.ZipFile(p,'w')as z:
-    z.writestr('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Normal </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>forte</w:t></w:r><w:r><w:t> </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>itálico</w:t></w:r><w:r><w:t> </w:t></w:r><w:r><w:rPr><w:b/><w:i/></w:rPr><w:t>ambos</w:t></w:r></w:p></w:body></w:document>')
+    z.writestr('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Normal </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>forte</w:t></w:r><w:r><w:t> </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>itálico</w:t></w:r><w:r><w:t> </w:t></w:r><w:r><w:rPr><w:b/><w:i/></w:rPr><w:t>ambos</w:t></w:r><w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:t>12</w:t></w:r><w:r><w:rPr><w:vertAlign w:val="subscript"/></w:rPr><w:t>n</w:t></w:r></w:p></w:body></w:document>')
    sec=extract(str(p),'fmt.docx')['sections'][0]
-   self.assertEqual(sec['text'],'Normal forte itálico ambos')
-   self.assertEqual([(sec['text'][a:b],m) for a,b,m in sec['styles']],[('forte',BOLD),('itálico',ITALIC),('ambos',BOLD|ITALIC)])
+   self.assertEqual(sec['text'],'Normal forte itálico ambos12n')
+   self.assertEqual([(sec['text'][a:b],m) for a,b,m in sec['styles']],[('forte',BOLD),('itálico',ITALIC),('ambos',BOLD|ITALIC),('12',SUP),('n',SUB)])
  def test_markdown_preserves_bold_italic_and_headings(self):
   from extract import BOLD, ITALIC
   with tempfile.TemporaryDirectory() as d:

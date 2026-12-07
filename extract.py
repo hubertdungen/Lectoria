@@ -4,13 +4,13 @@ from html.parser import HTMLParser
 from xml.etree import ElementTree as ET
 MAX_TEXT = 2_000_000
 MAX_MEMBER = 30_000_000
-BOLD, ITALIC = 1, 2
+BOLD, ITALIC, SUP, SUB = 1, 2, 4, 8
 INLINE = {'span', 'a', 'em', 'i', 'b', 'strong', 'small', 'big', 'sup', 'sub', 'font', 'u', 's', 'abbr', 'cite', 'code', 'q', 'mark', 'del', 'ins', 'tt', 'var', 'kbd', 'label'}
 VOID = {'br', 'img', 'hr', 'meta', 'link', 'input', 'col', 'area', 'base', 'wbr', 'source', 'param', 'embed', 'image'}
 
 
 def _parse_style_attr(style, mask):
-    """Apply inline CSS font-weight / font-style declarations onto mask."""
+    """Apply inline CSS font-weight / font-style / vertical-align declarations onto mask."""
     for decl in style.split(';'):
         if ':' not in decl: continue
         prop, val = decl.split(':', 1)
@@ -21,6 +21,10 @@ def _parse_style_attr(style, mask):
         elif prop == 'font-weight':
             if val in ('bold', 'bolder') or (val.isdigit() and int(val) >= 600): mask |= BOLD
             elif val in ('normal', 'lighter') or (val.isdigit() and int(val) < 600): mask &= ~BOLD
+        elif prop == 'vertical-align':
+            if val == 'super': mask = (mask & ~SUB) | SUP
+            elif val == 'sub': mask = (mask & ~SUP) | SUB
+            elif val == 'baseline': mask &= ~(SUP | SUB)
     return mask
 
 
@@ -132,6 +136,8 @@ class Text(HTMLParser):
             mask = self._mask()
             if tag in ('b', 'strong', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'): mask |= BOLD
             elif tag in ('i', 'em', 'cite', 'var', 'dfn'): mask |= ITALIC
+            elif tag == 'sup': mask = (mask & ~SUB) | SUP
+            elif tag == 'sub': mask = (mask & ~SUP) | SUB
             attr_map = dict(attrs)
             if 'style' in attr_map: mask = _parse_style_attr(attr_map['style'], mask)
             self.stack.append((tag, mask))
@@ -249,15 +255,20 @@ def _section(title, text, styles=None, **extra):
     return sec
 
 def _rpr_mask(el, mask):
-    """Update bold/italic mask from a Word <w:rPr> element."""
+    """Update bold/italic/superscript/subscript mask from a Word <w:rPr> element."""
     if el is None: return mask
     for child in el:
         local = child.tag.rsplit('}', 1)[-1]
-        if local not in ('b', 'i'): continue
-        bit = BOLD if local == 'b' else ITALIC
-        val = next((v for k, v in child.attrib.items() if k.rsplit('}', 1)[-1] == 'val'), None)
-        if val is not None and val.lower() in ('0', 'false', 'off'): mask &= ~bit
-        else: mask |= bit
+        if local in ('b', 'i'):
+            bit = BOLD if local == 'b' else ITALIC
+            val = next((v for k, v in child.attrib.items() if k.rsplit('}', 1)[-1] == 'val'), None)
+            if val is not None and val.lower() in ('0', 'false', 'off'): mask &= ~bit
+            else: mask |= bit
+        elif local == 'vertAlign':
+            val = next((v for k, v in child.attrib.items() if k.rsplit('}', 1)[-1] == 'val'), '').lower()
+            if val == 'superscript': mask = (mask & ~SUB) | SUP
+            elif val == 'subscript': mask = (mask & ~SUP) | SUB
+            elif val == 'baseline': mask &= ~(SUP | SUB)
     return mask
 
 def _docx_extract(z):

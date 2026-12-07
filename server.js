@@ -104,7 +104,7 @@ function cleanStyles(styles, len) {
   for (const item of styles) {
     if (!Array.isArray(item) || item.length < 3) continue;
     const [a, b, m] = item;
-    if (Number.isInteger(a) && Number.isInteger(b) && a >= 0 && a < b && b <= len && (m === 1 || m === 2 || m === 3)) out.push([a, b, m]);
+    if (Number.isInteger(a) && Number.isInteger(b) && a >= 0 && a < b && b <= len && Number.isInteger(m) && m >= 1 && m <= 15) out.push([a, b, m]);
   }
   return out.length ? out : null;
 }

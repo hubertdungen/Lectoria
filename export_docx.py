@@ -15,8 +15,9 @@ BAD = re.compile('[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]')
 def esc(t):
     return BAD.sub('', str(t)).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;')
 
-def run(text, shade=None, style=None, bold=False, italic=False):
-    props = (f'<w:rStyle w:val="{style}"/>' if style else '') + ('<w:b/>' if bold else '') + ('<w:i/>' if italic else '') + (f'<w:shd w:val="clear" w:color="auto" w:fill="{shade}"/>' if shade else '')
+def run(text, shade=None, style=None, bold=False, italic=False, sup=False, sub=False):
+    vert = 'superscript' if sup else 'subscript' if sub else None
+    props = (f'<w:rStyle w:val="{style}"/>' if style else '') + ('<w:b/>' if bold else '') + ('<w:i/>' if italic else '') + (f'<w:shd w:val="clear" w:color="auto" w:fill="{shade}"/>' if shade else '') + (f'<w:vertAlign w:val="{vert}"/>' if vert else '')
     return f'<w:r>{"<w:rPr>" + props + "</w:rPr>" if props else ""}<w:t xml:space="preserve">{esc(text)}</w:t></w:r>'
 
 def para(inner, style=None, page_break=False):
@@ -91,7 +92,7 @@ def build(data):
                 mask = 0
                 for sa, sb, sm in styles:
                     if sa <= a and b <= sb: mask |= sm
-                out.append(run(text[a:b], shade=tint(active[-1]['color']) if active else None, bold=bool(mask & 1), italic=bool(mask & 2)))
+                out.append(run(text[a:b], shade=tint(active[-1]['color']) if active else None, bold=bool(mask & 1), italic=bool(mask & 2), sup=bool(mask & 4), sub=bool(mask & 8 and not (mask & 4))))
                 for m in here:
                     if m['kind'] == 'note' and m.get('comment') and m.get('_started') and not m.get('_ended') and b >= m['end']:
                         out.append(f'<w:commentRangeEnd w:id="{m["id"]}"/><w:r><w:rPr><w:rStyle w:val="CommentReference"/></w:rPr><w:commentReference w:id="{m["id"]}"/></w:r>'); m['_ended'] = True

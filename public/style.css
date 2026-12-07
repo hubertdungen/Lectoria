@@ -286,3 +286,6 @@ body[data-cap-blogs="0"] [data-view="blogs"],body[data-cap-blogs="0"] #source-bl
 body:not([data-cap-voice="1"]) [data-view="audio"],body:not([data-cap-voice="1"]) #audio-view,
 body[data-login="local"] #account{display:none!important}
 body[data-cap-kavita="down"] [data-view="kavita"]::after{content:" · indisponível de momento";font-size:.8em;opacity:.7}
+#reader-text sup,#reader-text sub{font-size:.72em;line-height:0;position:relative;vertical-align:baseline}
+#reader-text sup{top:-.45em}
+#reader-text sub{bottom:-.25em}
